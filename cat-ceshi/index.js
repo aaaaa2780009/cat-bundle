@@ -32153,7 +32153,7 @@ function mMd5(t){return minoCrypto.createHash("md5").update(String(t),"utf8").di
 async function mHttp(t,e,r,n){try{let i=Object.assign({"User-Agent":MINO_UA},n||{}),o={method:t,headers:i,signal:AbortSignal.timeout(12e3)};r!=null&&r.length&&(o.body=r);let s=await fetch(e,o);if(!s.ok&&s.status>=400)return null;return await s.text()}catch{return null}}
 function mGcmDec(t,e,r,n){try{let i=minoCrypto.createDecipheriv("aes-256-gcm",t,e);return i.setAuthTag(n),Buffer.concat([i.update(r),i.final()])}catch{return null}}
 function mCtrDec(t,e,r){try{return minoCrypto.createDecipheriv("aes-256-ctr",t,Buffer.concat([e,Buffer.from([0,0,0,2])])).update(r)}catch{return null}}
-async function mEnsure(){try{
+async function mHandshake(){try{
 if(Mst.sid&&Mst.sk&&Mst.bk&&Date.now()<Mst.exp)return true;
 Mst.dev||(Mst.dev=mNewDev());
 let t=minoCrypto.createECDH("prime256v1");t.generateKeys();
@@ -32170,6 +32170,8 @@ Mst.sk=Buffer.from(minoCrypto.hkdfSync("sha256",l,Buffer.from(a,"utf8"),Buffer.f
 Mst.bk=Buffer.from(minoCrypto.hkdfSync("sha256",l,Buffer.from(a,"utf8"),Buffer.from(MINO_INFO_BODY,"utf8"),32));
 let u=mInt(i.expires_in,600);u<=0&&(u=600);Mst.exp=Date.now()+Math.max(60,u-60)*1e3;
 return true}catch{return false}}
+let MstJob=null;
+function mEnsure(){try{if(Mst.sid&&Mst.sk&&Mst.bk&&Date.now()<Mst.exp)return Promise.resolve(true);if(!MstJob)MstJob=mHandshake().then(t=>{MstJob=null;return t},e=>{MstJob=null;return false});return MstJob}catch{return Promise.resolve(false)}}
 async function mApiRaw(t,e,r,n,i){for(let a=0;a<2;a++){try{
 if(i&&!(await mEnsure()))return{};
 let o=String(Math.floor(Date.now()/1e3)),s=mRandHex(32),l=Buffer.from(n||"","utf8"),u=minoCrypto.createHash("sha256").update(l).digest("hex");
@@ -32278,7 +32280,7 @@ if(i&&i.startsWith("http"))return{parse:0,url:i,header:{"User-Agent":MINO_UA}};
 if(a&&a.startsWith("http"))return{parse:1,url:a,header:{"User-Agent":MINO_UA}}}
 return{parse:1,url:e,header:{"User-Agent":MINO_UA}}}catch{return{parse:1,url:"",header:{"User-Agent":MINO_UA}}}}
 return{meta:{key:"mino",name:"\u2600\u7C73\u8BFA|4K\u2600",type:3,searchable:1,quickSearch:1},api:async t=>{
-t.post("/init",async()=>({})),
+t.post("/init",async()=>{try{mEnsure().catch(()=>{})}catch{}return{}}),
 t.post("/home",mHome),
 t.post("/homeVod",mHomeVod),
 t.post("/category",mCat),
