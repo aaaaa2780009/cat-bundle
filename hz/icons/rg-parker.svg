@@ -1,1 +1,7 @@
-PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIxNzAiIGhlaWdodD0iNjQiIHZpZXdCb3g9IjAgMCAxNzAgNjQiPgogIDxyZWN0IHg9IjEiIHk9IjEiIHdpZHRoPSIxNjgiIGhlaWdodD0iNjIiIHJ4PSIxMCIgcnk9IjEwIiBmaWxsPSIjMDAwMDAwIiBzdHJva2U9IiMyRTJFMkUiIHN0cm9rZS13aWR0aD0iMS42Ii8+CiAgPHJlY3QgeD0iOCIgeT0iMTQiIHdpZHRoPSI1IiBoZWlnaHQ9IjM2IiByeD0iMi41IiBmaWxsPSIjM0ZDMUM5Ii8+CiAgPHRleHQgeD0iMjkiIHk9IjQyLjgiIGZvbnQtZmFtaWx5PSJOb3RvIFNhbnMgQ0pLIFNDLCBEZWphVnUgU2Fucywgc2Fucy1zZXJpZiIKICAgICAgICBmb250LXNpemU9IjMwIiBmb250LXdlaWdodD0iNzAwIiBmaWxsPSIjRkZGRkZGIiBsZXR0ZXItc3BhY2luZz0iMC41Ij5QYXJrZXI8L3RleHQ+Cjwvc3ZnPgo=
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="170" height="64" viewBox="0 0 170 64">
+  <rect x="1" y="1" width="168" height="62" rx="10" ry="10" fill="#000000" stroke="#2E2E2E" stroke-width="1.6"/>
+  <rect x="8" y="14" width="5" height="36" rx="2.5" fill="#3FC1C9"/>
+  <text x="29" y="42.8" font-family="Noto Sans CJK SC, DejaVu Sans, sans-serif"
+        font-size="30" font-weight="700" fill="#FFFFFF" letter-spacing="0.5">Parker</text>
+</svg>
