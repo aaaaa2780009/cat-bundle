@@ -33210,7 +33210,7 @@ t.post("/category",function(o){return _inst.category(o)});
 t.post("/detail",function(o){return _inst.detail(o)});
 t.post("/play",function(o){return _inst.play(o)});
 t.post("/search",function(o){return _inst.search(o)})}};})();
-var UPdt="20261210";var UPz={meta:{key:"upinfo",name:"♥更新|20261210♥",type:3},api:async t=>{
+var UPdt="20261209";var UPz={meta:{key:"upinfo",name:"♥更新|20261209♥",type:3},api:async t=>{
 t.post("/home",async t=>{try{return await Db_Inst.home({body:t.body||{}})}catch(e){return{class:[],filters:[],list:[]}}});
 t.post("/category",async t=>{try{return await Db_Inst.category({body:t.body||{}})}catch(e){return{page:1,pagecount:1,list:[]}}});
 t.post("/detail",async t=>{try{return await Db_Inst.detail({body:t.body||{}})}catch(e){return{list:[]}}});
