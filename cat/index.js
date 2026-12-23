@@ -4301,6 +4301,16 @@ function panClearCaches(){
   try{for(let t of Object.keys(UCNL_DL))delete UCNL_DL[t]}catch{}
   try{for(let t of Object.keys(QKNL_CK))delete QKNL_CK[t]}catch{}
   try{UCNL_LAST=""}catch{}
+  /* 各站点详情页缓存一并清理（纯内存缓存，清后下次进入详情重新拉取，不影响其他数据） */
+  try{if(typeof xkykDetCache!=="undefined"&&xkykDetCache)xkykDetCache.clear()}catch{}
+  try{if(typeof apnDetCache!=="undefined"&&apnDetCache)apnDetCache.clear()}catch{}
+  try{if(typeof zysDetCache!=="undefined"&&zysDetCache)zysDetCache.clear()}catch{}
+  try{if(typeof gDetCache!=="undefined"&&gDetCache)gDetCache.clear()}catch{}
+  try{globalThis.__hongguoDetailCache&&globalThis.__hongguoDetailCache.clear()}catch{}
+  try{if(typeof GZ_STATE!=="undefined"&&GZ_STATE.detailCache)for(const k of Object.keys(GZ_STATE.detailCache))delete GZ_STATE.detailCache[k]}catch{}
+  try{if(typeof JZ_DETAIL_CACHE!=="undefined")for(const k of Object.keys(JZ_DETAIL_CACHE))delete JZ_DETAIL_CACHE[k]}catch{}
+  try{if(typeof JCK!=="undefined")for(const k of [...JCK.keys()])if(String(k).startsWith("d:"))JCK.delete(k)}catch{}
+  try{globalThis.__minoClearPlayCache&&globalThis.__minoClearPlayCache()}catch{}
 }
 var panActive={};
 function panStreamGuard(t,e){let r=Math.trunc(Number(panGlob().maxStreamsPerPan));if(!(Number.isFinite(r)&&r>0))return!0;if((panActive[t]||0)>=r)return!1;panActive[t]=(panActive[t]||0)+1;let n=!1,i=()=>{n||(n=!0,panActive[t]=Math.max(0,(panActive[t]||1)-1))};try{e?.raw?.once("close",i),e?.raw?.once("error",i)}catch{}return!0}
@@ -18656,7 +18666,7 @@ console.log("[tmn] v98: 移植6.5M漫剧小龙(manjuhuolong)整块签名子系�
 console.log("[tmn] v99: 移植6.5M的7个短剧/漫剧/短漫站点(漫剧小猫/小喜,短漫小马,短剧星芽/好看/小猫/小薇)置于火龙漫剧后,统一改名♦X|Y♦格式")
 console.log("[tmn] v100: 按用户要求移除小猫漫剧站点及其全部代码, 移植站点数 7->6")
 console.log("[tmn] v101: 移植6.5M秒播站点中12.5M缺失的6个(悦悦/文采/伊影/热播/波波/枫叶),改名☀X|秒播☀格式,按网址去重跳过已存在的13个")
-var UPdt="20261222";var UPz={meta:{key:"upinfo",name:"♥更新|"+UPdt+"♥",type:3},api:async t=>{
+var UPdt="20261223";var UPz={meta:{key:"upinfo",name:"♥更新|"+UPdt+"♥",type:3},api:async t=>{
 t.post("/home",async t=>{try{return await Db_Inst.home({body:t.body||{}})}catch(e){return{class:[],filters:[],list:[]}}});
 t.post("/category",async t=>{try{return await Db_Inst.category({body:t.body||{}})}catch(e){return{page:1,pagecount:1,list:[]}}});
 t.post("/detail",async t=>{try{return await Db_Inst.detail({body:t.body||{}})}catch(e){return{list:[]}}});
@@ -20774,16 +20784,22 @@ return {meta:{key:"miaobo_fengye",name:"\u2600\u67ab\u53f6|\u79d2\u64ad\u2600",t
    ④ device_id 改为小写 32 位 hex；⑤ 支持 extend 配置 base / device_id / page_size / rotate_device / auto_fallback；⑥ GCM 解密去掉 CTR 兜底。 */
 var minoCrypto=require("node:crypto");
 var MnSite=(function(){
+/* 山楂4K / 小山影视源（2026-12-05 修复版）忠实 JS 移植：
+   P-256 ECDH + HKDF 密钥派生、逐请求签名头、AES-256-GCM 响应解密、
+   失败兜底缓存 + 搜索缓存 + 播放缓存 + 并发解析竞速；4K 线路置顶。 */
 const MINO_HOST="http://43.248.128.122:578";
 const MINO_UA="okhttp/4.12.0";
 const MINO_APP_VERSION="1.0.13",MINO_VERSION_CODE="13",MINO_DEVICE_RISK="5";
 const MINO_VERIFY_SIGN="9D3F7BAD0E160DD63437A1D3267AE87C426700E376D505809E1055BBA42C15E9";
 const MINO_INFO_SIGN="bwv/apisec/ecdh-signkey/v1",MINO_INFO_BODY="bwv/apisec/ecdh-bodykey/v1";
-const MINO_CLASSES=[[1,"电影"],[2,"连续剧"],[3,"综艺"],[4,"动漫"],[20,"短剧"],[21,"少儿"],[22,"漫剧"],[23,"纪录片"]];
+const MINO_CLASSES=[["1","电影"],["2","连续剧"],["3","综艺"],["4","动漫"],["20","短剧"],["21","少儿"],["22","漫剧"],["23","纪录片"]];
 const MINO_SORTS=[["","默认"],["hits","最热"],["score","评分"]];
 const MINO_AREAS=[["","全部"],["内地","内地"],["中国香港","中国香港"],["中国台湾","中国台湾"],["美国","美国"],["韩国","韩国"],["日本","日本"],["英国","英国"],["法国","法国"],["泰国","泰国"],["印度","印度"]];
 const MINO_LANGS=[["","全部"],["国语","国语"],["英语","英语"],["日语","日语"],["韩语","韩语"],["粤语","粤语"]];
+const M_FALLBACK_TTL=300e3,M_PLAY_TTL=240e3,M_FRESH_TTL=60e3;
+const M_RESOLVE_TIMEOUT=3.5e3,M_RESOLVE_BUDGET=4.5e3,M_RESOLVE_TRIES=3;
 const Mst={host:MINO_HOST,dev:"",sid:"",sk:null,bk:null,exp:0,ps:20,rotate:1,fallback:1};
+const M_LAST_OK=new Map(),M_SEARCH_CACHE=new Map(),M_PLAY_CACHE=new Map();
 let MstJob=null;
 function mS(t){return t==null?"":String(t)}
 function mSnd(t){return t==null?"":String(t).trim()}
@@ -20798,160 +20814,298 @@ function mB64Json(t){try{return JSON.parse(mB64u(t).toString("utf8"))||{}}catch{
 function mPBuf(t){const e=mS(t).trim();return e.startsWith("//")?"https:"+e:e}
 function mMd5(t){return minoCrypto.createHash("md5").update(String(t),"utf8").digest("hex")}
 function mYearOpts(){const a=[["","全部"]];for(let y=2026;y>=2010;y--)a.push([String(y),String(y)]);return a}
+function mOpts(t){return t.map(([e,r])=>({n:r,v:e}))}
+function mIs4k(t){const x=mSnd(t).toLowerCase().replace(/４/g,"4");return x.indexOf("4k")>=0||x.indexOf("2160")>=0||x.indexOf("uhd")>=0}
 async function mHttp(t,e,r,n,o){try{const i=Object.assign({"User-Agent":MINO_UA},n||{}),s={method:t,headers:i,signal:AbortSignal.timeout((o||20)*1e3)};r!=null&&r.length&&(s.body=r);const c=await fetch(e,s);if(!c.ok&&c.status>=400)return null;return await c.text()}catch{return null}}
 function mGcmDec(t,e,r,n){try{const i=minoCrypto.createDecipheriv("aes-256-gcm",t,e);i.setAuthTag(n);return Buffer.concat([i.update(r),i.final()])}catch{return null}}
-async function mHandshake(){try{
-if(Mst.sid&&Mst.sk&&Mst.bk&&Date.now()<Mst.exp)return true;
-Mst.dev||(Mst.dev=mNewDev());
-const t=minoCrypto.createECDH("prime256v1");t.generateKeys();
-const e=t.getPublicKey(null,"uncompressed").toString("base64");
-const r=mJ({platform:"android",version:MINO_APP_VERSION,device_id:Mst.dev,client_pub:e,device_brand:"Xiaomi",device_manufacturer:"Xiaomi",device_model:"MI 8",sig_src:"java",so_version:13});
-const n=await mHttp("POST",Mst.host+"/api/v1/security/init",r,{"Content-Type":"application/json"});
-if(n==null)return false;
-let i;try{i=JSON.parse(n)}catch{return false}
-const a=mSnd(mObj(i&&i.data).session_id),o=mSnd(mObj(i&&i.data).server_pub);
-if(!a||!o)return false;
-const s=mB64u(o);
-if(s.length!==65||s[0]!==4)return false;
-let l=Buffer.from(t.computeSecret(s));l.length!==32&&(l=Buffer.concat([Buffer.alloc(32-l.length),l]));
-Mst.sid=a;
-Mst.sk=Buffer.from(minoCrypto.hkdfSync("sha256",l,Buffer.from(a,"utf8"),Buffer.from(MINO_INFO_SIGN,"utf8"),32));
-Mst.bk=Buffer.from(minoCrypto.hkdfSync("sha256",l,Buffer.from(a,"utf8"),Buffer.from(MINO_INFO_BODY,"utf8"),32));
-let u=mInt(mObj(i&&i.data).expires_in,600);u<=0&&(u=600);Mst.exp=Date.now()+Math.max(60,u-60)*1e3;
-return true}catch{return false}}
-function mEnsure(){try{if(Mst.sid&&Mst.sk&&Mst.bk&&Date.now()<Mst.exp)return Promise.resolve(true);if(!MstJob)MstJob=mHandshake().then(t=>{MstJob=null;return t},()=>{MstJob=null;return false});return MstJob}catch{return Promise.resolve(false)}}
-async function mApi(t,e,r,n){let i={};
-for(let a=0;a<2;a++){try{
-if(!(Mst.sid&&Mst.sk&&Mst.bk&&Date.now()<Mst.exp)){if(!(await mEnsure()))return {}}
-const o=String(Math.floor(Date.now()/1e3)),s=mRandHex(32),l=Buffer.from(n||"","utf8");
-const u=minoCrypto.createHash("sha256").update(l).digest("hex");
-let c="";
-if(e){const p=String(e).split("&").filter(Boolean);p.sort((t,e)=>{const r=t.split("=")[0],n=e.split("=")[0];return r<n?-1:r>n?1:0});c=p.join("&")}
-const d=[String(r||"GET").toUpperCase(),t,c,u,o,s,Mst.dev,Mst.sid,MINO_APP_VERSION].join("\n");
-const h=minoCrypto.createHmac("sha256",Mst.sk).update(d,"utf8").digest("hex");
-const f={"User-Agent":MINO_UA,"X-Session-Id":Mst.sid,"X-Device-Id":Mst.dev,"X-Version-Code":MINO_VERSION_CODE,"X-Device-Risk":MINO_DEVICE_RISK,"app-os":"android","app-api-verify-sign":MINO_VERIFY_SIGN,"X-App-Version":MINO_APP_VERSION,"X-Timestamp":o,"X-Nonce":s,"X-Sign":h,"X-Body-Sha256":u};
-l.length&&(f["Content-Type"]="application/json; charset=utf-8");
-const m=Mst.host+t+(c?"?"+c:""),y=await mHttp(String(r||"GET").toUpperCase(),m,l.length?l.toString("utf8"):null,f);
-if(y==null)return i||{};
-let v;try{v=JSON.parse(y)}catch{return i||{}}
-i=v;
-const b=mInt(v.code,-1);
-if((b===4600||b===4601||b===401)&&a===0){Mst.exp=0;continue}
-if(b===4805&&a===0){Mst.dev=mNewDev();Mst.exp=0;continue}
-const w=v.data;
-if(mObj(w)&&mInt(w.enc,0)===1&&w.payload&&Mst.bk){const k=mB64u(mSnd(w.payload));
-if(k.length>28){const _=mGcmDec(Mst.bk,k.subarray(0,12),k.subarray(12,k.length-16),k.subarray(k.length-16));
-if(_&&_.length){try{v.data=JSON.parse(_.toString("utf8"))}catch{}}}}
-return v}catch{return i||{}}}
-return i||{}}
-function mVod(t){if(!t||typeof t!="object")return null;
-const e=mSnd(t.vod_id),r=mSnd(t.vod_name);
-if(!e||!r)return null;
-let n=mSnd(t.vod_remarks);
-if(!n){const i=[mSnd(t.vod_year),mSnd(t.vod_area)].filter(Boolean).join("·");n=i}
-if(!n){const a=mSnd(t.vod_score);a&&(n="评分"+a)}
-return{vod_id:e,vod_name:r,vod_pic:mPBuf(mSnd(t.vod_pic)),vod_remarks:n}}
-function mList(t){const e=[];if(Array.isArray(t))for(const r of t){const n=mVod(r);n&&e.push(n)}return e}
-function mOpts(t){return t.map(([e,r])=>({n:r,v:e}))}
-/* 首页写法对齐片帝4K：home 立即返回分类/筛选骨架并后台预热，homeVod 走 18 分钟缓存 + 同键并发合并。 */
-let MO_CACHE=new Map,MO_IN=new Map,MO_KINDS=["2","1","3"],MO_TTL=18e5;
-function moCacheGet(t){let e=MO_CACHE.get(t);return e&&e.expires>Date.now()?e.value:(e&&MO_CACHE.delete(t),null)};
-function moCacheSet(t,e){MO_CACHE.size>=64&&MO_CACHE.delete(MO_CACHE.keys().next().value);MO_CACHE.set(t,{expires:Date.now()+MO_TTL,value:e})};
-function moFeed(t){let e="feed:"+t+":"+Mst.ps,k=moCacheGet(e);if(k)return Promise.resolve(k);let i=MO_IN.get(e);if(i)return i;
-i=(async()=>{try{if(!await mEnsure())return[];let r=await mApi("/api/v1/category/videos","page=1&page_size="+Mst.ps+"&type_id="+t),n=mList(mObj(r&&r.data).videos);n.length&&moCacheSet(e,n);return n}catch{return[]}})().finally(()=>{MO_IN.delete(e)});
-MO_IN.set(e,i);return i}
-function moPeek(t){let e=MO_CACHE.get(t);return e&&e.value&&e.value.length?e.value:null}
-function moWait(ks,ms){return Promise.race([(async()=>{for(let t of ks){let e=await moFeed(t);if(e&&e.length)return e}return[]})(),new Promise(r=>setTimeout(()=>r([]),ms||4e3))])}
-async function mHome(){try{if(!(Mst.sid&&Mst.sk&&Mst.bk&&Date.now()<Mst.exp))mEnsure().catch(()=>{})}catch(e){}for(let t of MO_KINDS)moFeed(t).catch(()=>{});
-let e=MINO_CLASSES.map(([t,n])=>({type_id:String(t),type_name:n})),r={};
-for(let[t]of MINO_CLASSES)r[String(t)]=[{key:"sort",name:"排序",value:mOpts(MINO_SORTS)},{key:"area",name:"地区",value:mOpts(MINO_AREAS)},{key:"year",name:"年份",value:mOpts(mYearOpts())},{key:"lang",name:"语言",value:mOpts(MINO_LANGS)}];
-let n=[];for(let t of MO_KINDS){let c=moPeek("feed:"+t+":"+Mst.ps);if(c){n=c;break}}
-return{class:e,filters:r,list:n.length?n:await moWait(MO_KINDS,4e3)}}
-async function mHomeVod(){try{for(let t of MO_KINDS){let e=moCacheGet("feed:"+t+":"+Mst.ps);if(e&&e.length)return{list:e}}
-for(let t of MO_KINDS){let e=await moFeed(t);if(e&&e.length)return{list:e}}return{list:[]}}catch{return{list:[]}}}
-async function mCat(t){let r=1;try{r=mInt(t&&t.body&&t.body.page,1);r<1&&(r=1)}catch{r=1}
-try{const e=mSnd(t&&t.body&&t.body.id);
-let n="type_id="+mPct(e)+"&page="+r+"&page_size="+Mst.ps;
-const i=(t&&t.body&&t.body.filters)||{};
-for(const a of["sort","area","year","lang","class"]){const o=mSnd(i[a]);o&&"全部"!==o&&(n+="&"+a+"="+mPct(o))}
-const s=await mApi("/api/v1/category/videos",n),l=mObj(s&&s.data),u=mObj(l.pagination);
-const c=mInt(u.total,0);let d=mInt(u.total_pages,0);
-d<=0&&(d=Array.isArray(l.videos)&&l.videos.length?r+1:r);
-return{list:mList(l.videos),page:r,pagecount:d,limit:Mst.ps,total:c}}catch{return{list:[],page:r,pagecount:r,limit:Mst.ps,total:0}}}
-async function mSearch(t){let r=1;try{r=mInt(t&&t.body&&t.body.page,1);r<1&&(r=1)}catch{r=1}
-try{const e=t&&t.body&&t.body.wd!=null?t.body.wd:t&&t.body&&t.body.key;
-const n="page="+r+"&wd="+mPct(mSnd(e)),i=await mApi("/api/v1/search",n),a=mObj(i&&i.data),o={list:mList(a.hits),page:r};
-const s=mInt(a.total_pages,0);s>0&&(o.pagecount=s);
-return o}catch{return{list:[],page:r}}}
-async function mDetail(t){try{
-const e=mSnd(Array.isArray(t&&t.body&&t.body.id)?t.body.id[0]:t&&t.body&&t.body.id);
-if(!e)return{list:[]};
-const r=await mApi("/api/v1/video/detail","id="+mPct(e)),i=mObj(mObj(r&&r.data).vod_info);
-if(!i||!Object.keys(i).length)return{list:[{vod_id:e}]};
-const a=[],o=[];
-if(Array.isArray(i.vod_url_with_player))for(const l of i.vod_url_with_player){
-if(!l||typeof l!="object")continue;
-const u=mSnd(l.code),c=mSnd(l.name)||u,d=mSnd(l.url);
-if(!d)continue;
-const f=new Set,p=[];
-for(let h of d.split("#")){h=mSnd(h);
-if(!h||h.indexOf("$")<0)continue;
-const g=h.indexOf("$"),v=h.slice(0,g).trim(),b=h.slice(g+1).trim();
-if(!v||!b||f.has(b))continue;
-f.add(b),p.push(v.replace("$"," ")+"$"+u+"|"+b)}
-p.length&&(a.push(c.replace("$"," ").replace("#"," ")),o.push(p.join("#")))}
-if(!a.length)return{list:[]};
-let w=mSnd(i.vod_year);w.length>4&&(w=w.slice(0,4));
-let k=mSnd(i.vod_remarks);
-if(!k){const x2=mSnd(i.vod_score);x2&&(k="评分"+x2)}
-const C=mSnd(i.vod_content)||mSnd(i.vod_blurb),A=mSnd(i.vod_class)||mSnd(i.type_name);
-const n={vod_id:mSnd(i.vod_id)||e,vod_name:mSnd(i.vod_name),vod_pic:mPBuf(mSnd(i.vod_pic)),type_name:A,vod_year:w,vod_area:mSnd(i.vod_area),vod_director:mSnd(i.vod_director),vod_actor:mSnd(i.vod_actor),vod_remarks:k,vod_content:C,vod_play_from:a.join("$$$"),vod_play_url:o.join("$$$")};
-return{list:[n]}}catch{return{list:[]}}}
-async function mTicket(t){try{const e=await mApi("/api/v1/vod/ticket","","POST",mJ({token:t}));
-if(mS(e&&e.code)!=="1")return"";
-return mSnd(mObj(e&&e.data).ticket)}catch{return""}}
-async function mResolve(t){try{
-const e=mSnd(t).split(".")[0],r=mObj(mB64Json(e).data);
-const n=mSnd(r.url);let a=mSnd(r.parse_api);
-a=a.replace(/\\u00026/g,"&").replace(/\u0002/g,"").replace(/\\u0002/g,"");
-if(!n)return["",""];
-const o=[];
-if(a){a.startsWith("/")&&(a=Mst.host+a);
-if(a.includes("{md5}")){o.push(a.replace(/\{md5\}/g,mMd5(n)));o.push(a.replace(/\{md5\}/g,mPct(n)))}
-else o.push(a+mPct(n))}
-for(const s of o)for(let c=0;c<2;c++){const f=await mHttp("GET",s,null,{},25);
-if(!f)continue;
-const p=mS(f).trim();
-if(!p)continue;
-if(p.startsWith("{")){try{const d=JSON.parse(p);let h=d.url;
-if(!h&&d.data&&typeof d.data=="object")h=d.data.url;
-if(h&&typeof h=="object")h=h.url;
-h=mSnd(h);
-if(h.startsWith("http"))return[h,s]}catch{}}else if(p.startsWith("http"))return[p.split("\n")[0].trim(),s]}
-return["",o[0]||""]}catch{return["",""]}}
+const M_MEDIA_EXT=[".m3u8",".mp4",".flv",".mkv",".ts",".mov",".m4a",".mp3"];
+async function mUriAlive(u){
+  const p=mS(u).split("?")[0].toLowerCase();
+  if(!M_MEDIA_EXT.some(x=>p.endsWith(x)))return true;
+  const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),1200);
+  try{
+    const c=await fetch(u,{method:"HEAD",headers:{"User-Agent":MINO_UA},signal:ctrl.signal});
+    return c.status<400;
+  }catch(e){return !(e&&e.code===404||e&&e.code===410)}
+  finally{clearTimeout(timer)}
+}
+async function mHandshake(timeout){try{
+  Mst.dev||(Mst.dev=mNewDev());
+  const t=minoCrypto.createECDH("prime256v1");t.generateKeys();
+  const pub=t.getPublicKey(null,"uncompressed").toString("base64");
+  const body=mJ({platform:"android",version:MINO_APP_VERSION,device_id:Mst.dev,client_pub:pub,device_brand:"Xiaomi",device_manufacturer:"Xiaomi",device_model:"MI 8",sig_src:"java",so_version:13});
+  const raw=await mHttp("POST",Mst.host+"/api/v1/security/init",body,{"Content-Type":"application/json"},timeout||20);
+  if(raw==null)return false;
+  let j;try{j=JSON.parse(raw)}catch{return false}
+  const d=mObj(j&&j.data),sid=mSnd(d.session_id),pubS=mSnd(d.server_pub);
+  if(!sid||!pubS)return false;
+  const peer=mB64u(pubS);
+  if(peer.length!==65||peer[0]!==4)return false;
+  let secret=Buffer.from(t.computeSecret(peer));secret.length!==32&&(secret=Buffer.concat([Buffer.alloc(32-secret.length),secret]));
+  Mst.sid=sid;
+  Mst.sk=Buffer.from(minoCrypto.hkdfSync("sha256",secret,Buffer.from(sid,"utf8"),Buffer.from(MINO_INFO_SIGN,"utf8"),32));
+  Mst.bk=Buffer.from(minoCrypto.hkdfSync("sha256",secret,Buffer.from(sid,"utf8"),Buffer.from(MINO_INFO_BODY,"utf8"),32));
+  const ttl=mInt(d.expires_in,600)||600;
+  Mst.exp=Date.now()+Math.max(60,ttl-60)*1e3;
+  return true;
+}catch{return false}}
+function mEnsure(timeout){try{if(Mst.sid&&Date.now()<Mst.exp)return Promise.resolve(true);if(!MstJob)MstJob=mHandshake(timeout).then(t=>{MstJob=null;return t},()=>{MstJob=null;return false});return MstJob}catch{return Promise.resolve(false)}}
+async function mApi(path,query,method,body){
+  method=String(method||"GET").toUpperCase();query=query||"";body=body||"";
+  const key=method+"\n"+path+"\n"+query+"\n"+body;
+  let cached={};
+  {const ent=M_LAST_OK.get(key);if(ent){if(Date.now()-ent[0]<M_FALLBACK_TTL)cached=mObj(ent[1]);else M_LAST_OK.delete(key)}}
+  let last={};
+  for(let attempt=0;attempt<2;attempt++){
+    if(!(Mst.sid&&Date.now()<Mst.exp)){
+      let ok=false;try{ok=await mEnsure()}catch{}
+      if(!ok)return(Mst.fallback&&cached)?cached:{};
+    }
+    const ts=String(Math.floor(Date.now()/1e3)),nonce=mRandHex(32);
+    const raw=Buffer.from(body,"utf8");
+    const bhash=minoCrypto.createHash("sha256").update(raw).digest("hex");
+    let q="";
+    if(query){const p=String(query).split("&").filter(Boolean).sort((a,b)=>{const x=a.split("=")[0],y=b.split("=")[0];return x<y?-1:x>y?1:0});q=p.join("&")}
+    const src=[method,path,q,bhash,ts,nonce,Mst.dev,Mst.sid,MINO_APP_VERSION].join("\n");
+    const sign=minoCrypto.createHmac("sha256",Mst.sk).update(src,"utf8").digest("hex");
+    const headers={"User-Agent":MINO_UA,"X-Session-Id":Mst.sid,"X-Device-Id":Mst.dev,"X-Version-Code":MINO_VERSION_CODE,"X-Device-Risk":MINO_DEVICE_RISK,"app-os":"android","app-api-verify-sign":MINO_VERIFY_SIGN,"X-App-Version":MINO_APP_VERSION,"X-Timestamp":ts,"X-Nonce":nonce,"X-Sign":sign,"X-Body-Sha256":bhash};
+    if(raw.length)headers["Content-Type"]="application/json; charset=utf-8";
+    const url=Mst.host+path+(q?"?"+q:"");
+    let txt=null;
+    try{txt=await mHttp(method,url,raw.length?raw.toString("utf8"):null,headers)}catch{}
+    if(txt==null){if(attempt===0){Mst.exp=0;continue}return(Mst.fallback&&cached)?cached:(last||{})}
+    let v;try{v=JSON.parse(txt)}catch{v={}}
+    last=mObj(v);
+    const code=mInt(last.code,-1),msg=mSnd(last.msg);
+    if(attempt===0&&(/频繁/.test(msg)||/rate/i.test(msg))){await new Promise(r=>setTimeout(r,1500));continue}
+    if((code===4600||code===4601||code===401)&&attempt===0){Mst.exp=0;continue}
+    if(code===4805&&attempt===0){if(Mst.rotate)Mst.dev=mNewDev();Mst.exp=0;continue}
+    const w=mObj(last.data);
+    if(mInt(w.enc,0)===1&&w.payload&&Mst.bk){
+      const k=mB64u(mSnd(w.payload));
+      if(k.length>28){const _=mGcmDec(Mst.bk,k.subarray(0,12),k.subarray(12,k.length-16),k.subarray(k.length-16));
+        if(_&&_.length){try{last.data=JSON.parse(_.toString("utf8"))}catch{}}}
+    }
+    if((code===0||code===1)&&last.data&&typeof last.data=="object"){
+      M_LAST_OK.set(key,[Date.now(),last]);
+      while(M_LAST_OK.size>128)M_LAST_OK.delete(M_LAST_OK.keys().next().value);
+    }
+    return last;
+  }
+  return(Mst.fallback&&cached)?cached:(last||{});
+}
+function mPic(u){const e=mSnd(u);return e.startsWith("//")?"https:"+e:e}
+function mVod(v){
+  if(!v||typeof v!="object")return null;
+  const vid=mSnd(v.vod_id),name=mSnd(v.vod_name);
+  if(!vid||!name)return null;
+  let remarks=mSnd(v.vod_remarks);
+  if(!remarks){const b=[mSnd(v.vod_year),mSnd(v.vod_area)].filter(Boolean).join("·");remarks=b}
+  if(!remarks&&v.vod_score)remarks="评分"+mSnd(v.vod_score);
+  return{vod_id:vid,vod_name:name,vod_pic:mPic(v.vod_pic),vod_remarks:remarks};
+}
+function mList(videos){const e=[];if(Array.isArray(videos))for(const r of videos){const n=mVod(r);n&&e.push(n)}return e}
+function mHomeContent(filter){
+  let filters={};
+  if(filter){for(const c of MINO_CLASSES)filters[String(c[0])]=[
+    {key:"sort",name:"排序",value:mOpts(MINO_SORTS)},
+    {key:"area",name:"地区",value:mOpts(MINO_AREAS)},
+    {key:"year",name:"年份",value:mOpts(mYearOpts())},
+    {key:"lang",name:"语言",value:mOpts(MINO_LANGS)}
+  ]}
+  return{class:MINO_CLASSES.map(([t,n])=>({type_id:String(t),type_name:n})),filters};
+}
+async function mHomeVideo(){
+  try{const j=await mApi("/api/v1/category/videos","page=1&page_size="+Mst.ps+"&type_id=2");
+  return{list:mList(mObj(j&&j.data).videos||[])}}catch{return{list:[]}}
+}
+async function mHome(){
+  const base=mHomeContent(true);
+  const hv=await mHomeVideo();
+  return{class:base.class,filters:base.filters,list:hv.list};
+}
+async function mCat(t){
+  let r=1;try{r=mInt(t&&t.body&&t.body.page,1);r<1&&(r=1)}catch{r=1}
+  let tid=mSnd(t&&t.body&&t.body.id);
+  if(tid&&!/\d/.test(tid)){for(const c of MINO_CLASSES){if(tid===c[1]||tid===c[0]){tid=String(c[0]);break}}}
+  let query="type_id="+mPct(tid)+"&page="+r+"&page_size="+Mst.ps;
+  const i=mObj(t&&t.body&&t.body.filters);
+  for(const a of["sort","area","year","lang","class"]){const v=mSnd(i[a]);v&&"全部"!==v&&(query+="&"+a+"="+mPct(v))}
+  try{
+    const j=await mApi("/api/v1/category/videos",query),d=mObj(j&&j.data),videos=d.videos||[],pag=mObj(d.pagination);
+    const total=mInt(pag.total,0);let pages=mInt(pag.total_pages,0)||(videos.length?r+1:r);
+    return{list:mList(videos),page:r,pagecount:pages,limit:Mst.ps,total};
+  }catch{return{list:[],page:r,pagecount:r,limit:Mst.ps,total:0}}
+}
+async function mDetail(t){
+  try{
+    const vid=mSnd(Array.isArray(t&&t.body&&t.body.id)?t.body.id[0]:t&&t.body&&t.body.id);
+    if(!vid)return{list:[]};
+    const j=await mApi("/api/v1/video/detail","id="+mPct(vid)),info=mObj(mObj(j&&j.data).vod_info);
+    if(!info||!Object.keys(info).length)return{list:[]};
+    const froms=[],urls=[];
+    for(const line of (Array.isArray(info.vod_url_with_player)?info.vod_url_with_player:[])){
+      if(!line||typeof line!="object")continue;
+      const code=mSnd(line.code),name=mSnd(line.name)||code,raw=mSnd(line.url);
+      if(!raw)continue;
+      const codeSeg=code.replace(/\$/g," ").replace(/#/g," ");
+      const eps=[],seen=new Set();
+      for(let seg of raw.split("#")){
+        seg=mSnd(seg);
+        if(!seg||seg.indexOf("$")<0)continue;
+        const g=seg.indexOf("$"),ep=mSnd(seg.slice(0,g)),token=mSnd(seg.slice(g+1));
+        if(!ep||!token||seen.has(token))continue;
+        seen.add(token);
+        eps.push(ep.replace(/\$/g," ").replace(/#/g," ")+"$"+codeSeg+"|"+token);
+      }
+      if(eps.length){froms.push(name.replace(/\$/g," ").replace(/#/g," "));urls.push(eps.join("#"))}
+    }
+    if(!froms.length)return{list:[]};
+    /* 4K 线路置顶：认 4k/2160/uhd（含全角４），稳定排序，froms/urls 同步重排 */
+    {
+      const ix=froms.map((nm,i)=>i).sort((x,y)=>(mIs4k(froms[x])?0:1)-(mIs4k(froms[y])?0:1)||x-y);
+      if(ix[0]!==0){const f2=ix.map(i=>froms[i]),u2=ix.map(i=>urls[i]);froms.length=0;froms.push(...f2);urls.length=0;urls.push(...u2)}
+    }
+    const year=mSnd(info.vod_year).slice(0,4);
+    let remarks=mSnd(info.vod_remarks);
+    if(!remarks&&info.vod_score)remarks="评分"+mSnd(info.vod_score);
+    const vod={
+      vod_id:mSnd(info.vod_id)||vid,vod_name:mSnd(info.vod_name),vod_pic:mPic(info.vod_pic),
+      type_name:mSnd(info.vod_class)||mSnd(info.type_name),vod_year:year,vod_area:mSnd(info.vod_area),
+      vod_actor:mSnd(info.vod_actor),vod_director:mSnd(info.vod_director),vod_remarks:remarks,
+      vod_content:mSnd(info.vod_content)||mSnd(info.vod_blurb),
+      vod_play_from:froms.join("$$$"),vod_play_url:urls.join("$$$")
+    };
+    return{list:[vod]};
+  }catch{return{list:[]}}
+}
+async function mSearch(t){
+  let r=1;try{r=mInt(t&&t.body&&t.body.page,1);r<1&&(r=1)}catch{r=1}
+  const kw=mSnd(t&&t.body&&t.body.wd!=null?t.body.wd:t&&t.body&&t.body.key);
+  const quick=!!(t&&t.body&&t.body.quick);
+  const size=quick?10:20,ck=[kw,quick,r].join("\n");
+  try{
+    const ent=M_SEARCH_CACHE.get(ck);
+    if(ent&&Date.now()-ent[0]<120e3)return Object.assign({},ent[1]);
+    const j=await mApi("/api/v1/search","page="+r+"&page_size="+size+"&wd="+mPct(kw));
+    const data=mObj(j&&j.data);
+    if(!Object.keys(data).length)throw new Error("empty search response");
+    let hits=Array.isArray(data.hits)?data.hits.slice():[];
+    const low=kw.toLowerCase();
+    if(kw)hits.sort((a,b)=>(a&&mSnd(a.vod_name).toLowerCase().indexOf(low)>=0?0:1)-(b&&mSnd(b.vod_name).toLowerCase().indexOf(low)>=0?0:1));
+    if(quick){const matched=hits.filter(h=>h&&mSnd(h.vod_name).toLowerCase().indexOf(low)>=0);hits=matched.length?matched:hits.slice(0,size)}
+    if(kw&&!hits.length)throw new Error("empty hits");
+    const res={list:mList(hits),page:r,limit:mInt(data.limit,size),total:mInt(data.total,hits.length)};
+    const pages=mInt(data.total_pages,0);pages&&(res.pagecount=pages);
+    M_SEARCH_CACHE.set(ck,[Date.now(),res]);
+    while(M_SEARCH_CACHE.size>100){const k0=M_SEARCH_CACHE.keys().next().value,ts=Date.now()-M_SEARCH_CACHE.get(k0)[0];M_SEARCH_CACHE.delete(k0);if(ts<300e3)break}
+    return res;
+  }catch{
+    let ent=M_SEARCH_CACHE.get(ck);
+    if(!ent){let best=null;for(const [k,v] of M_SEARCH_CACHE)if(k.split("\n")[0]===kw&&(!best||v[0]>best[0]))best=v;ent=best}
+    if(ent&&Date.now()-ent[0]<300e3){const out=Object.assign({},ent[1]);out.page=r;out.pagecount=Math.max(mInt(out.pagecount,0),r+1);return out}
+    return{list:[],page:r,limit:size};
+  }
+}
+async function mTicket(token){
+  try{const e=await mApi("/api/v1/vod/ticket","","POST",mJ({token}));
+  if(mS(e&&e.code)!=="1")return"";
+  return mSnd(mObj(e&&e.data).ticket)}catch{return""}
+}
+function mParsePlay(txt){
+  txt=mSnd(txt);
+  if(!txt)return"";
+  if(txt.startsWith("{")){
+    try{
+      const obj=JSON.parse(txt);let real=obj.url||mObj(obj.data).url||"";
+      if(real&&typeof real=="object")real=real.url||"";
+      real=mSnd(real);
+      return real.startsWith("http")?real:"";
+    }catch{return""}
+  }
+  return txt.startsWith("http")?txt.split("\n")[0].trim():"";
+}
+function mResolveRound(cands,deadline){
+  return new Promise(resolve=>{
+    let left=cands.length,done=false,timer=null;
+    const finish=v=>{if(done)return;done=true;timer&&clearTimeout(timer);resolve(v||"")};
+    if(!left)return finish("");
+    const wait=Math.max(500,Math.min(M_RESOLVE_BUDGET,deadline-Date.now()));
+    timer=setTimeout(()=>finish(""),wait);
+    for(const u of cands){
+      const leftMs=Math.max(800,deadline-Date.now());
+      mHttp("GET",u,null,{"User-Agent":MINO_UA,"Referer":"https://www.google.com/"},Math.min(M_RESOLVE_TIMEOUT,leftMs)/1e3)
+        .then(txt=>{const real=mParsePlay(txt);if(real)finish(real)})
+        .catch(()=>{})
+        .finally(()=>{if(--left<=0)finish("")});
+    }
+  });
+}
+async function mResolve(ticket){
+  try{
+    const data=mObj(mB64Json(mSnd(ticket).split(".")[0]).data);
+    const url=mSnd(data.url);
+    let api=mSnd(data.parse_api).replace(/\\u00026/g,"&").replace(/\u0002/g,"").replace(/\\u0002/g,"");
+    if(!url)return["",""];
+    const cands=[];
+    if(api){
+      if(api.startsWith("/"))api=Mst.host+api;
+      if(api.indexOf("{md5}")>=0){cands.push(api.replace(/\{md5\}/g,mMd5(url)));cands.push(api.replace(/\{md5\}/g,mPct(url)))}
+      else cands.push(api+mPct(url));
+    }
+    if(!cands.length)return["",""];
+    const deadline=Date.now()+M_RESOLVE_BUDGET;
+    for(let k=0;k<M_RESOLVE_TRIES;k++){
+      const real=await mResolveRound(cands,deadline);
+      if(real)return[real,cands[0]];
+      if(Date.now()>=deadline-400)break;
+    }
+    return["",cands[0]];
+  }catch{return["",""]}
+}
 function mInitCfg(t){try{
-let e=t;typeof e=="string"&&e.trim().startsWith("{")&&(e=JSON.parse(e));
-if(!e||typeof e!="object")e={};
-const r=mSnd(e.base).replace(/\/+$/,"");
-r.startsWith("http")&&(Mst.host=r);
-const n=mSnd(e.device_id);n&&(Mst.dev=n);
-Mst.rotate=mInt(e.rotate_device,1)||1;
-Mst.fallback=mInt(e.auto_fallback,1)||1;
-Mst.ps=Math.max(5,mInt(e.page_size,20)||20);
-Mst.dev||(Mst.dev=mNewDev())}catch{}}
+  let e=t;typeof e=="string"&&e.trim().startsWith("{")&&(e=JSON.parse(e));
+  if(!e||typeof e!="object")e={};
+  const r=mSnd(e.base).replace(/\/+$/,"");
+  r.startsWith("http")&&(Mst.host=r);
+  const n=mSnd(e.device_id);n&&(Mst.dev=n);
+  Mst.rotate=mInt(e.rotate_device,1)||1;
+  Mst.fallback=mInt(e.auto_fallback,1)||1;
+  Mst.ps=Math.max(5,mInt(e.page_size,20)||20);
+  Mst.dev||(Mst.dev=mNewDev());
+}catch{}}
+/* 供「清空播放缓存」按钮调用：清握手凭据与三类缓存 */
+globalThis.__minoClearPlayCache=function(){
+  try{Mst.exp=0;Mst.sid="";Mst.sk=null;Mst.bk=null;MstJob=null}catch{}
+  try{M_LAST_OK.clear();M_SEARCH_CACHE.clear();M_PLAY_CACHE.clear()}catch{}
+};
 async function mPlay(t){try{
-let e=mSnd(Array.isArray(t&&t.body&&t.body.id)?t.body.id[0]:t&&t.body&&t.body.id);
-if(e.includes("|")){const r=e.indexOf("|");e=e.slice(r+1).trim()}
-if(!e)return{parse:1,url:"",header:{"User-Agent":MINO_UA}};
-const n=await mTicket(e);
-if(n){const[i,a]=await mResolve(n);
-if(i&&i.startsWith("http"))return{parse:0,url:i,header:{"User-Agent":MINO_UA}};
-if(a&&a.startsWith("http"))return{parse:1,url:a,header:{"User-Agent":MINO_UA}}}
-return{parse:1,url:e,header:{"User-Agent":MINO_UA}}}catch{return{parse:1,url:"",header:{"User-Agent":MINO_UA}}}}
+  const hdr={"User-Agent":MINO_UA};
+  const pid=mSnd(Array.isArray(t&&t.body&&t.body.id)?t.body.id[0]:t&&t.body&&t.body.id);
+  let token=pid;
+  if(pid.indexOf("|")>=0)token=mSnd(pid.split("|")[1]);
+  if(!token)return{parse:1,url:"",header:hdr};
+  const ent=M_PLAY_CACHE.get(token);
+  if(ent&&Date.now()-ent[0]<M_PLAY_TTL&&/^https?:\/\//i.test(mSnd(ent[1]))){
+    if(Date.now()-ent[0]<M_FRESH_TTL||await mUriAlive(ent[1]))return{parse:0,url:ent[1],header:hdr};
+    M_PLAY_CACHE.delete(token);
+  }
+  const ticket=await mTicket(token);
+  if(ticket){
+    const [real,fallback]=await mResolve(ticket);
+    if(/^https?:\/\//i.test(real)){
+      M_PLAY_CACHE.set(token,[Date.now(),real,fallback]);
+      while(M_PLAY_CACHE.size>200)M_PLAY_CACHE.delete(M_PLAY_CACHE.keys().next().value);
+      return{parse:0,url:real,header:hdr};
+    }
+    if(/^https?:\/\//i.test(fallback))return{parse:1,url:fallback,header:hdr};
+  }
+  return{parse:1,url:"",header:hdr};
+}catch{return{parse:1,url:"",header:{"User-Agent":MINO_UA}}}}
 return{meta:{key:"mino",name:"☀米诺|4K☀",type:3,searchable:1,quickSearch:1},api:async t=>{
 t.post("/init",async r=>{try{mInitCfg(r&&r.body)}catch{}try{mEnsure().catch(()=>{})}catch{}return{}}),
 t.post("/home",mHome),
-t.post("/homeVod",mHomeVod),
+t.post("/homeVod",mHomeVideo),
 t.post("/category",mCat),
 t.post("/detail",mDetail),
 t.post("/play",mPlay),
@@ -22587,18 +22741,23 @@ return {meta:{key:"mtq",name:"\u2600\u592A\u5947|\u79D2\u64AD\u2600",type:3,sear
 /* ================= ☀太奇|秒播☀ v92 end ================= */
 
 
-/* ================= 橘汁 v119 —— 按 橘汁.py 完整移植（整段替换旧 juzhi/cPr 模块） =================
+/* ================= 橘汁 v120 —— 按新版 橘汁.py 完整移植（整段替换旧 cPr 模块） =================
    请求体 protobuf 帧 + AES-256-ECB 加密的 "k=v&..." 串；请求头 publicParams 带 RSA(PKCS#1 v1.5)
    签名 + AES 分段签名；响应体 protobuf 二进制，手动 varint/protobuf 解析。
-   node:crypto 与 py 纯标准库实现等价；常量/域名/字段号/签名串全部与 py 一致。
+   node:crypto 与 py 纯标准库实现等价；常量/字段号/签名串全部与 py 一致。
    时间戳只取一次：header.timestamp 与 body.field4 共用同一 ts（py 注释标注的坑）。
-   详情里把含 "4K" 的播放线路排到最前（复刻旧版 juZiRank 行为）。 */
+   新增：从 APP 配置 URL 动态拉取生效域名（默认 vip1.hzhcbkj.cn）；分类精简为 5 个并
+   屏蔽推荐/直播/漫剧；4K 线路置顶认 4k/2160/uhd 且匹配分组名（含全角４）；
+   播放取不到直链时自动换同集其他可用线路（优先 4K，跳过空解析源）。 */
 var cPr=(function(){
 var jzC=require("node:crypto");
 var jzHTTP=require("node:http"),jzHTTPS=require("node:https");
 var jzHttpAgent=new jzHTTP.Agent({keepAlive:true}),jzHttpsAgent=new jzHTTPS.Agent({keepAlive:true,rejectUnauthorized:false});
-var JZ_HOST="https://juziappcc.hzhcbkj.cn";
-var JZ_FALLBACKS=["https://juziappcc.hzhcbkj.cn","http://juziappcc.hzhcbkj.cn","http://juziapp.hzhcbkj.cn","https://juzhi777.app"];
+var JZ_DEFAULT_HOST="https://vip1.hzhcbkj.cn";
+var JZ_HOST=JZ_DEFAULT_HOST;
+var JZ_DOMAIN_LOADED=false;
+var JZ_DOMAIN_CONFIG_URLS=["https://1848463092.cdn.123clouddisk.com/1848463092/cct/az.txt","https://1848463092.v.123yx.com/1848463092/cct/az.txt"];
+var JZ_FALLBACKS=["https://vip1.hzhcbkj.cn","http://vip1.hzhcbkj.cn","https://juziappcc.hzhcbkj.cn","http://juziappcc.hzhcbkj.cn"];
 var JZ_SAFE_CODE="ZU1DSFFWNENKMDYXVUQRN0ZJDUC4PQ==";
 var JZ_SAFE_SECRET="OC1A06E197EF10CF3F6058CA7A803B5E";
 var JZ_RSA_N="a9f44938c0895002dc059ee05196c162a30dadafee1439c88678d29b63b9cbef"+
@@ -22607,7 +22766,11 @@ var JZ_RSA_N="a9f44938c0895002dc059ee05196c162a30dadafee1439c88678d29b63b9cbef"+
 "a1cac5a679646290aaa406c551638a2a34fba3e2c8e6e99ba5b74538238a6b45";
 var JZ_VAPP="3070";
 var JZ_ALNUM="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-var JZ_CATS=[["home","推荐"],["21","电视剧"],["20","电影"],["22","综艺"],["23","动漫"],["24","短剧"],["25","直播"],["26","漫剧"]];
+var JZ_CATS=[["21","电视剧"],["20","电影"],["22","综艺"],["23","动漫"],["24","短剧"]];
+var JZ_BLOCKED=["home","25","26"];
+var JZ_FALLBACK_PRIORITY=["tocyyds","newxfyun","vod_1080","qsvip","zy1080_01","PAN1","qq","youku"];
+var JZ_BAD_SOURCES=["JD4K","pylg","tmdb","bfzym3u8","aichangsu"];
+var JZ_DETAIL_CACHE={};
 var JZ_PUB=null;
 function jzPubKey(){
   if(!JZ_PUB){
@@ -22644,6 +22807,11 @@ function jzCover(seg){if(!seg)return"";var f=jzPb(seg);return jzStr(f,2)||jzStr(
 function jzStrip(t){return String(t||"").replace(/<br\s*\/?>/gi,"\n").replace(/<[^>]*>/g,"").replace(/&lt;/g,"<").replace(/&gt;/g,">").replace(/&quot;/g,'"').replace(/&nbsp;/g," ").replace(/&amp;/g,"&").trim();}
 function jzQuotePlus(s){return encodeURIComponent(s).replace(/[!'()*]/g,function(c){return"%"+c.charCodeAt(0).toString(16).toUpperCase();}).replace(/%20/g,"+");}
 function jzQuote(s){return encodeURIComponent(s).replace(/[!'()*]/g,function(c){return"%"+c.charCodeAt(0).toString(16).toUpperCase();});}
+function jzIs4k(name){var text=jzText(name).toLowerCase().replace(/４/g,"4");if(!text)return false;return text.indexOf("4k")>=0||text.indexOf("2160")>=0||text.indexOf("uhd")>=0;}
+function jzSortLines(names,groupMap){
+  return names.map(function(nm,i){var gname=groupMap?(groupMap[nm]||""):"";return{nm:nm,i:i,key:(jzIs4k(nm)||jzIs4k(gname))?0:1};})
+    .sort(function(a,b){return a.key-b.key||a.i-b.i;}).map(function(x){return x.nm;});
+}
 function jzBuildBody(params,ts){
   var kv=Object.keys(params).map(function(k){return k+"="+params[k];}).join("&");
   var r8=jzToken(8),fake=jzToken(20),encrypted=jzAesB64(JZ_SAFE_CODE,kv+String(ts)),merged=r8+encrypted;
@@ -22655,6 +22823,29 @@ function jzPublicParams(ts,r16){
   var sa=jzAesB64(JZ_SAFE_SECRET,String(ts)+r16);
   p.sig2=sa.slice(0,8);p.sig3=sa.slice(8);
   return JSON.stringify(p);
+}
+function jzGetText(url,timeout){
+  return new Promise(function(resolve){
+    var isHttps=url.indexOf("https:")===0,mod=isHttps?jzHTTPS:jzHTTP;
+    var opt={method:"GET",headers:{"User-Agent":"okhttp/3.12.1","Accept":"application/json, text/plain, */*"},timeout:timeout,agent:isHttps?jzHttpsAgent:jzHttpAgent};
+    if(isHttps)opt.rejectUnauthorized=false;
+    var req;
+    try{req=mod.request(url,opt,function(resp){var chunks=[];resp.on("data",function(c){chunks.push(c);});resp.on("end",function(){resolve([resp.statusCode||0,Buffer.concat(chunks).toString("utf8")]);});});}
+    catch(e){resolve([0,""]);return;}
+    req.on("error",function(){resolve([0,""]);});
+    req.on("timeout",function(){req.destroy();resolve([0,""]);});
+    req.end();
+  });
+}
+async function jzLoadRemoteDomain(){
+  if(JZ_DOMAIN_LOADED)return;
+  JZ_DOMAIN_LOADED=true;
+  var rs=await Promise.all(JZ_DOMAIN_CONFIG_URLS.map(function(u){return jzGetText(u,4000);}));
+  for(var r of rs){
+    if(r[0]===200&&r[1]){
+      try{var cfg=JSON.parse(r[1].trim());var domain=jzText(cfg.domain).replace(/\/+$/,"");if(domain.indexOf("http")===0){JZ_HOST=domain;return;}}catch(e){}
+    }
+  }
 }
 function jzRequest(base,path,params,body,ts,timeout){
   return new Promise(function(resolve){
@@ -22674,6 +22865,7 @@ function jzRequest(base,path,params,body,ts,timeout){
   });
 }
 async function jzCall(path,params,deadline){
+  await jzLoadRemoteDomain();
   var ts=Date.now(),body=jzBuildBody(params,ts);
   var hosts=[JZ_HOST].concat(JZ_FALLBACKS.filter(function(h){return h!==JZ_HOST;}));
   for(var base of hosts){
@@ -22686,10 +22878,12 @@ async function jzCall(path,params,deadline){
 }
 function jzUnwrap(body){
   if(!body||!body.length)return{error:"接口没有返回内容"};
-  if(body.toString("utf8").trimStart().startsWith("{")){
+  var head=body.toString("utf8").trimStart();
+  if(head.charAt(0)==="{"){
     try{var d=JSON.parse(body.toString("utf8"));return{error:jzText(d.message||d.msg||"接口报错")};}
     catch(e){return{error:"接口返回的数据无法解析"};}
   }
+  if(/^<(?:html|!doc)/i.test(head))return{error:"网关错误（域名失效或服务不可用）"};
   var f=jzPb(body),code=jzInt(f,1,-1);
   if(code!==200)return{error:jzStr(f,2)||("请求失败("+code+")")};
   return{data:jzFirst(f,3)||Buffer.alloc(0)};
@@ -22709,14 +22903,14 @@ function jzVideo(f){
   return{vod_id:String(vid),vod_name:name,vod_pic:jzCover(jzFirst(f,2)),vod_remarks:jzStr(f,13),vod_year:jzStr(f,14),vod_area:jzStr(f,1),vod_actor:jzStr(f,12),vod_director:jzStr(f,7),vod_content:jzStrip(jzStr(f,4))};
 }
 function jzVideos(raw){var out=[];raw.forEach(function(f){var v=jzVideo(f);if(v)out.push(v);});return out;}
-function jzB64e(obj){return"zj:"+Buffer.from(JSON.stringify(obj),"utf8").toString("base64url");}
+function jzB64e(obj){return"zj:"+Buffer.from(JSON.stringify(obj),"utf8").toString("base64url").replace(/=+$/,"");}
 function jzB64d(text){var raw=String(text||"");if(raw.indexOf("zj:")===0)raw=raw.slice(3);return JSON.parse(Buffer.from(raw,"base64url").toString("utf8"));}
 function jzPage(v){var n=parseInt(v,10);return Number.isFinite(n)&&n>0?n:1;}
 async function jzHome(){return{class:JZ_CATS.map(function(x){return{type_id:x[0],type_name:x[1]};})};}
-async function jzHomeVod(){var r=await jzApi("/api/proto/v5/drama/search",{page:"1",pagesize:"20"},"list");return{list:jzVideos(r.items||[])};}
+async function jzHomeVod(){return{list:[]};}
 async function jzCategory(t){
-  var b=(t&&t.body)||{},tid=jzText(b.id!=null?b.id:b.type_id!=null?b.type_id:"home").trim(),page=jzPage(b.page);
-  if(!tid||tid==="home"){var items=(await jzHomeVod()).list||[];return{list:items,page:page,pagecount:1,limit:items.length,total:items.length};}
+  var b=(t&&t.body)||{},tid=jzText(b.id!=null?b.id:b.type_id!=null?b.type_id:"").trim(),page=jzPage(b.page);
+  if(!tid||JZ_BLOCKED.indexOf(tid)>=0)return{list:[],page:page,pagecount:page,limit:0,total:0};
   var r=await jzApi("/api/proto/v5/drama/category",{typeId1:tid,page:String(page),pagesize:"20"},"list");
   var list=jzVideos(r.items||[]),more=list.length>=20;
   return{list:list,page:page,pagecount:more?page+1:page,limit:list.length,total:more?page*20:(page-1)*20+list.length};
@@ -22740,36 +22934,75 @@ async function jzDetail(t){
     if(!groups[source]){groups[source]={name:jzStr(vf,10)||source,eps:[]};order.push(source);}
     var ep=jzInt(vf,13),name=jzStr(vf,2);
     if(!name||/^\d+$/.test(name))name=ep>0?("第"+ep+"集"):"正片";
-    groups[source].eps.push({name:name,s:source,p:path});
+    groups[source].eps.push({name:name,s:source,p:path,e:ep});
   }
-  // 把含 4K 的播放线路排到最前（复刻旧版 juZiRank 行为）
-  var idx={};order.forEach(function(s,i){idx[s]=i;});
-  order.sort(function(a,b){
-    var a4=/4k/i.test(groups[a].name||a),b4=/4k/i.test(groups[b].name||b);
-    if(a4!==b4)return a4?-1:1;
-    return idx[a]-idx[b];
-  });
+  var gmap={};order.forEach(function(s){gmap[s]=groups[s].name;});
+  order=jzSortLines(order,gmap);
   var playFrom=[],playUrl=[];
   for(var source of order){
     var g=groups[source];if(!g.eps.length)continue;
     var label=g.name||source;if(playFrom.indexOf(label)>=0)label=label+"-"+playFrom.length;
-    playFrom.push(label);playUrl.push(g.eps.map(function(e){return e.name+"$"+jzB64e({s:e.s,p:e.p});}).join("#"));
+    playFrom.push(label);playUrl.push(g.eps.map(function(e){return e.name+"$"+jzB64e({s:e.s,p:e.p,d:vid,e:e.e});}).join("#"));
   }
   if(!playFrom.length)return{list:[]};
   return{list:[{vod_id:vid,vod_name:jzStr(fields,9),vod_pic:jzCover(jzFirst(fields,2)),vod_remarks:jzStr(fields,26),vod_year:jzStr(fields,18),vod_area:jzStr(fields,1),vod_actor:jzStr(fields,25),vod_director:jzStr(fields,12),vod_content:jzStrip(jzStr(fields,6)),vod_play_from:playFrom.join("$$$"),vod_play_url:playUrl.join("$$$")}]};
 }
+async function jzUsableUrl(source,path,deadline){
+  var r=await jzApi("/api/proto/v5/videoUsableUrl",{vodPlayFrom:source,playUrl:jzQuote(path)},"url",deadline);
+  if(r.error)return"";
+  var url=jzStr(r.fields||{},1);
+  return/^https?:\/\//i.test(url)?url:"";
+}
+async function jzDetailVideos(vid,deadline){
+  var now=Date.now(),cached=JZ_DETAIL_CACHE[vid];
+  if(cached&&now-cached[0]<600000)return cached[1];
+  var r=await jzApi("/api/proto/v5/drama/getDetail",{id:vid},"detail",deadline),segments=(r.fields||{})[29]||[],videos=[];
+  for(var seg of segments){
+    var vf=jzPb(seg),src=jzStr(vf,9)||jzStr(vf,11)||"default",p=jzStr(vf,4);
+    if(p)videos.push([src,p,jzInt(vf,13)]);
+  }
+  JZ_DETAIL_CACHE[vid]=[now,videos];
+  return videos;
+}
+async function jzFallbackUrl(vid,episode,excludeSource,deadline){
+  var videos;try{videos=await jzDetailVideos(vid,deadline);}catch(e){return"";}
+  var candidates={};
+  for(var v of videos){var src=v[0],p=v[1],ep=v[2];if(JZ_BAD_SOURCES.indexOf(src)>=0||src===excludeSource)continue;if(ep===episode&&!candidates[src])candidates[src]=p;}
+  var keys=Object.keys(candidates);if(!keys.length)return"";
+  var ordered=JZ_FALLBACK_PRIORITY.filter(function(s){return candidates[s]!=null;});
+  keys.forEach(function(s){if(ordered.indexOf(s)<0)ordered.push(s);});
+  ordered=jzSortLines(ordered);
+  for(var i=0;i<Math.min(5,ordered.length);i++){
+    if(deadline!=null&&Date.now()>=deadline-500)break;
+    var url=await jzUsableUrl(ordered[i],candidates[ordered[i]],deadline);
+    if(url)return url;
+  }
+  return"";
+}
 async function jzPlay(t){
-  var header={"User-Agent":"okhttp/3.12.1"},raw=jzText(t&&t.body&&t.body.id).trim(),di=raw.indexOf("$");
+  var header={"User-Agent":"okhttp/3.12.1"},deadline=Date.now()+12000;
+  var raw=jzText(t&&t.body&&t.body.id).trim(),di=raw.indexOf("$");
   if(di>=0)raw=raw.slice(di+1).trim();
   var payload;try{payload=jzB64d(raw);}catch(e){return{parse:0,url:"",header:header};}
   var source=jzText(payload.s),path=jzText(payload.p);
   if(!source||!path)return{parse:0,url:"",header:header};
-  var r=await jzApi("/api/proto/v5/videoUsableUrl",{vodPlayFrom:source,playUrl:jzQuote(path)},"url",Date.now()+12000);
-  var url=jzStr(r.fields||{},1);
+  var url=await jzUsableUrl(source,path,deadline);
+  if(!url){
+    var vid=jzText(payload.d),episode=Number(payload.e)||0;
+    if(vid&&episode)url=await jzFallbackUrl(vid,episode,source,deadline+8000);
+  }
   if(!/^https?:\/\//i.test(url))return{parse:0,url:"",header:header};
   return{parse:0,url:url,header:header};
 }
-var inst={init:async function(){JZ_HOST=JZ_FALLBACKS[0];return{};},home:jzHome,homeVod:jzHomeVod,category:jzCategory,detail:jzDetail,search:jzSearch,play:jzPlay};
+var inst={init:async function(o){
+  var ext="";
+  if(o&&typeof o==="object"){if(typeof o.extend==="string")ext=o.extend;else if(typeof o.body==="string")ext=o.body;}
+  else if(typeof o==="string")ext=o;
+  ext=ext.trim();
+  if(ext.indexOf("http")===0){JZ_HOST=ext.replace(/\/+$/,"");JZ_DOMAIN_LOADED=true;}
+  else if(ext.charAt(0)==="{"){try{var cfg=JSON.parse(ext);var h=jzText(cfg.host).replace(/\/+$/,"");if(h.indexOf("http")===0){JZ_HOST=h;JZ_DOMAIN_LOADED=true;}}catch(e){}}
+  return{};
+},home:jzHome,homeVod:jzHomeVod,category:jzCategory,detail:jzDetail,search:jzSearch,play:jzPlay};
 return{meta:{key:"juzhi",name:"☀橘汁|4K☀",type:3,searchable:1,quickSearch:1},
   api:async function(t){t.post("/init",function(o){return inst.init(o||{});});t.post("/home",function(){return inst.home();});t.post("/homeVod",function(){return inst.homeVod();});t.post("/category",function(o){return inst.category(o||{});});t.post("/detail",function(o){return inst.detail(o||{});});t.post("/search",function(o){return inst.search(o||{});});t.post("/play",function(o){return inst.play(o||{});});},
   check:async function(){try{return(await inst.home()).class.length>0;}catch(e){return false;}}};
